@@ -30,8 +30,12 @@ jest.mock('~/store', () => ({
   },
 }));
 
+type MockWebContents = EventEmitter & {
+  setWindowOpenHandler: jest.Mock;
+};
+
 type MockBrowserWindowInstance = EventEmitter & {
-  webContents: EventEmitter;
+  webContents: MockWebContents;
   removeAllListenersSpy: jest.SpyInstance;
   setTitle: jest.Mock;
   show: jest.Mock;
@@ -42,8 +46,9 @@ type MockBrowserWindowInstance = EventEmitter & {
 
 const createMockBrowserWindow = (): MockBrowserWindowInstance => {
   const win = new EventEmitter() as MockBrowserWindowInstance;
-  const webContents = new EventEmitter();
+  const webContents = new EventEmitter() as MockWebContents;
   const removeAllListenersSpy = jest.spyOn(webContents, 'removeAllListeners');
+  webContents.setWindowOpenHandler = jest.fn();
 
   let destroyed = false;
   win.webContents = webContents;
@@ -84,11 +89,76 @@ describe('AmazonLoginModal', () => {
     jest.useRealTimers();
   });
 
-  it('removes existing will-navigate listeners during construction', () => {
+  it('removes existing will-navigate listeners and installs hardened webPreferences and navigation guards', () => {
     new AmazonLoginModal();
 
     expect(createdWindows).toHaveLength(1);
+    expect(mockRemote.BrowserWindow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        webPreferences: expect.objectContaining({
+          partition: 'persist:kindle-highlights',
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+          webSecurity: true,
+        }) as unknown,
+      })
+    );
     expect(createdWindows[0].removeAllListenersSpy).toHaveBeenCalledWith('will-navigate');
+    expect(createdWindows[0].webContents.setWindowOpenHandler).toHaveBeenCalledTimes(1);
+
+    const openHandler = (
+      createdWindows[0].webContents.setWindowOpenHandler.mock.calls[0] as [
+        (details: { url: string }) => { action: string }
+      ]
+    )[0];
+    expect(openHandler({ url: 'https://www.amazon.co.jp' })).toEqual({ action: 'deny' });
+  });
+
+  it('allows Amazon navigations and blocks non-Amazon navigations and redirects', () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    try {
+      new AmazonLoginModal();
+      const win = createdWindows[0];
+
+      const allowedEvent = { preventDefault: jest.fn() };
+      win.webContents.emit('will-navigate', allowedEvent, 'https://www.amazon.co.jp/ap/signin');
+      expect(allowedEvent.preventDefault).not.toHaveBeenCalled();
+
+      const blockedHttpsEvent = { preventDefault: jest.fn() };
+      win.webContents.emit('will-navigate', blockedHttpsEvent, 'https://evil.example.com');
+      expect(blockedHttpsEvent.preventDefault).toHaveBeenCalledTimes(1);
+
+      const blockedFileEvent = { preventDefault: jest.fn() };
+      win.webContents.emit('will-navigate', blockedFileEvent, 'file:///tmp/test');
+      expect(blockedFileEvent.preventDefault).toHaveBeenCalledTimes(1);
+
+      const blockedRedirectEvent = { preventDefault: jest.fn(), isMainFrame: true };
+      win.webContents.emit(
+        'will-redirect',
+        blockedRedirectEvent,
+        'https://evil.example.com',
+        false,
+        true
+      );
+      expect(blockedRedirectEvent.preventDefault).toHaveBeenCalledTimes(1);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('ignores spoofed kindleReaderUrl prefix on did-navigate', async () => {
+    const modal = new AmazonLoginModal();
+    const loginPromise = modal.doLogin();
+
+    const win = createdWindows[0];
+    win.webContents.emit('did-navigate', {}, 'https://read.amazon.co.jp.evil.com/notebook');
+    expect(loginMock).not.toHaveBeenCalled();
+    expect(win.close).not.toHaveBeenCalled();
+
+    win.emit('closed');
+    await expect(loginPromise).resolves.toBe(false);
   });
 
   it('logs in, closes modal, and resolves true on navigation to kindleReaderUrl', async () => {

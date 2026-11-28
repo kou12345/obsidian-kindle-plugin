@@ -4,6 +4,7 @@ import { currentAmazonRegion } from '~/amazonRegion';
 import { ee } from '~/eventEmitter';
 import type { Book, Highlight } from '~/models';
 import { br2ln, hash } from '~/utils';
+import { buildHighlightsUrl } from '~/utils/amazonUrl';
 
 import { loadRemoteDom } from './loadRemoteDom';
 
@@ -19,9 +20,7 @@ export const mapTextToColor = (highlightClasses: string): Highlight['color'] => 
 
 const highlightsUrl = (book: Book, state?: NextPageState): string => {
   const region = currentAmazonRegion();
-  return `${region.notebookUrl}?asin=${book.asin}&contentLimitState=${
-    state?.contentLimitState ?? ''
-  }&token=${state?.token ?? ''}`;
+  return buildHighlightsUrl(region, book.asin, state);
 };
 
 const parseNextPageState = ($: Root): NextPageState | null => {

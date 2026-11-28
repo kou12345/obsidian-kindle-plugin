@@ -2,6 +2,7 @@ import type { Root } from 'cheerio';
 
 import { currentAmazonRegion } from '~/amazonRegion';
 import type { Book, BookMetadata } from '~/models';
+import { buildAmazonBookUrl } from '~/utils/amazonUrl';
 
 import { loadRemoteDom } from './loadRemoteDom';
 
@@ -77,8 +78,7 @@ export const parseBookMetadata = ($: Root): BookMetadata => {
 
 const scrapeBookMetadata = async (book: Book): Promise<BookMetadata> => {
   const region = currentAmazonRegion();
-  const domainURL = `https://${region.hostname}`;
-  const { dom } = await loadRemoteDom(`${domainURL}/dp/${book.asin}`, 1000, { log: false });
+  const { dom } = await loadRemoteDom(buildAmazonBookUrl(region, book.asin), 1000, { log: false });
 
   return parseBookMetadata(dom);
 };

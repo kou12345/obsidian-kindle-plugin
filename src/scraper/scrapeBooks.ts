@@ -45,6 +45,7 @@ export const parseBooks = ($: Root): Book[] => {
 
   return booksEl.map((bookEl): Book => {
     const title = $('h2.kp-notebook-searchable', bookEl).text()?.trim();
+    const asin = $(bookEl).attr('id')?.trim();
 
     const scrapedLastAnnotatedDate = $('[id^="kp-notebook-annotated-date"]', bookEl).val();
     const scrapedAuthor = $('p.kp-notebook-searchable', bookEl).text();
@@ -52,10 +53,10 @@ export const parseBooks = ($: Root): Book[] => {
 
     return {
       id: hash(title),
-      asin: $(bookEl).attr('id'),
+      asin,
       title,
       author: parseAuthor(scrapedAuthor),
-      url: `${domainURL}/dp/${$(bookEl).attr('id')}`,
+      url: asin ? `${domainURL}/dp/${encodeURIComponent(asin)}` : domainURL,
       imageUrl: parseImageUrl(scrapedImageUrl),
       lastAnnotatedDate: parseToDateString(
         scrapedLastAnnotatedDate,

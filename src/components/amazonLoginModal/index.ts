@@ -4,6 +4,11 @@ import { currentAmazonRegion } from '~/amazonRegion';
 import { ee } from '~/eventEmitter';
 import type { AmazonAccount } from '~/models';
 import { settingsStore } from '~/store';
+import {
+  formatUrlForLog,
+  isAllowedAmazonNavigationUrl,
+  isKindleReaderUrl,
+} from '~/utils/amazonUrl';
 
 const { BrowserWindow: RemoteBrowserWindow } = remote;
 
@@ -39,13 +44,41 @@ export default class AmazonLoginModal {
       height: 730,
       webPreferences: {
         partition: 'persist:kindle-highlights',
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        webSecurity: true,
       },
       show: false,
     });
 
     // Obsidian cancels http(s) navigations in every window it creates and reopens them in the
-    // system browser, ejecting the Amazon login flow. Drop that listener on the window we own.
+    // system browser, ejecting the Amazon login flow. Drop that listener on the window we own,
+    // and replace it with an explicit Amazon-only allowlist.
     this.modal.webContents.removeAllListeners('will-navigate');
+
+    this.modal.webContents.on('will-navigate', (event, url) => {
+      const targetUrl = url || event.url;
+      if (!isAllowedAmazonNavigationUrl(targetUrl, this.region)) {
+        event.preventDefault();
+        console.warn('Kindle: Blocked navigation outside Amazon:', formatUrlForLog(targetUrl));
+        ee.emit('syncLog', 'Blocked navigation outside Amazon');
+      }
+    });
+
+    this.modal.webContents.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
+      const redirectUrl = url || event.url;
+      const mainFrame = event.isMainFrame ?? isMainFrame;
+      if (mainFrame !== false && !isAllowedAmazonNavigationUrl(redirectUrl, this.region)) {
+        event.preventDefault();
+        console.warn('Kindle: Blocked redirect outside Amazon:', formatUrlForLog(redirectUrl));
+        ee.emit('syncLog', 'Blocked redirect outside Amazon');
+      }
+    });
+
+    if (typeof this.modal.webContents.setWindowOpenHandler === 'function') {
+      this.modal.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    }
 
     AmazonLoginModal.activeModal = this;
 
@@ -59,7 +92,7 @@ export default class AmazonLoginModal {
 
     // If user is on the read.amazon.com url, we can safely assume they are logged in
     this.modal.webContents.on('did-navigate', (_event, url) => {
-      if (url.startsWith(this.region.kindleReaderUrl)) {
+      if (isKindleReaderUrl(url, this.region.kindleReaderUrl)) {
         settingsStore.actions.login();
         this.finish(true);
       }

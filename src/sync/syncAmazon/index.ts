@@ -56,6 +56,10 @@ export default class SyncAmazon {
         ee.emit('syncSessionSuccess');
       }
     } catch (error) {
+      if (syncCancellation.isCancelled) {
+        syncCancellation.complete();
+        return;
+      }
       syncCancellation.reset();
       console.error('Error while trying fetch books and to sync', error);
       ee.emit('syncSessionFailure', String(error));
@@ -129,6 +133,9 @@ export default class SyncAmazon {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
       } catch (error) {
+        if (syncCancellation.isCancelled) {
+          break;
+        }
         console.error('Error syncing book', book, error);
         ee.emit('syncBookFailure', book, String(error));
       }

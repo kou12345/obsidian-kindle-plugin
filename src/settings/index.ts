@@ -80,14 +80,17 @@ export class SettingsTab extends PluginSettingTab {
             ee.emit('startLogout');
 
             try {
-              await clearSessionData();
-              settingsStore.actions.logout();
+              const cleared = await clearSessionData();
+              if (!cleared) {
+                ee.emit('logoutFailure');
+              } else {
+                settingsStore.actions.logout();
+                ee.emit('logoutSuccess');
+              }
             } catch (error) {
               console.error('Error when trying to logout', error);
               ee.emit('logoutFailure');
             }
-
-            ee.emit('logoutSuccess');
 
             this.display(); // rerender
           });
