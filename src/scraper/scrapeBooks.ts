@@ -42,17 +42,26 @@ export const parseBooks = ($: Root): Book[] => {
   const region = currentAmazonRegion();
   const domainURL = `https://${region.hostname}`;
   const booksEl = $('.kp-notebook-library-each-book').toArray();
+  const seenKeys = new Set<string>();
+  const books: Book[] = [];
 
-  return booksEl.map((bookEl): Book => {
+  for (const bookEl of booksEl) {
     const title = $('h2.kp-notebook-searchable', bookEl).text()?.trim();
     const asin = $(bookEl).attr('id')?.trim();
+    const id = hash(title);
+    const dedupeKey = asin || id;
+
+    if (seenKeys.has(dedupeKey)) {
+      continue;
+    }
+    seenKeys.add(dedupeKey);
 
     const scrapedLastAnnotatedDate = $('[id^="kp-notebook-annotated-date"]', bookEl).val();
     const scrapedAuthor = $('p.kp-notebook-searchable', bookEl).text();
     const scrapedImageUrl = $('.kp-notebook-cover-image', bookEl).attr('src');
 
-    return {
-      id: hash(title),
+    books.push({
+      id,
       asin,
       title,
       author: parseAuthor(scrapedAuthor),
@@ -62,27 +71,19 @@ export const parseBooks = ($: Root): Book[] => {
         scrapedLastAnnotatedDate,
         get(settingsStore).amazonRegion
       ),
-    };
-  });
+    });
+  }
+
+  return books;
 };
 
 const scrapeBooks = async (): Promise<Book[]> => {
   const region = currentAmazonRegion();
   ee.emit('syncLog', `Loading Kindle notebook from ${region.hostname}…`);
-  const { dom } = await loadRemoteDom(region.notebookUrl, 30000);
+  const { dom } = await loadRemoteDom(region.notebookUrl, 30000, { mode: 'kindle-library' });
   const books = parseBooks(dom);
 
-  // Amazon's Kindle notebook page typically shows up to 54 books per page
-  // If we get exactly 54, there may be more books on additional pages
-  // However, pagination requires complex interaction with Amazon's interface
-  // Users with more than 54 books may need to sync multiple times
-  // The sync process is intelligent and will only sync new/changed books
-  if (books.length === 54) {
-    console.log(
-      'Found 54 books. If you have more books, you may need to sync multiple times to get them all.'
-    );
-    ee.emit('syncLog', 'Note: Kindle notebook may show only 54 books per page');
-  }
+  ee.emit('syncLog', `Found ${books.length} book${books.length === 1 ? '' : 's'} in Kindle notebook`);
 
   return books;
 };

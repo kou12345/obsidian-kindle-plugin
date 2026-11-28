@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS: Settings = {
   hasStartedSync: false,
   isLoggedIn: false,
   syncOnBoot: false,
-  downloadBookMetadata: true,
+  downloadBookMetadata: false,
   ignoredBooks: [],
 };
 

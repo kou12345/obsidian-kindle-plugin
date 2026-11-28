@@ -120,4 +120,91 @@ describe('loadRemoteDom', () => {
     await expect(promise).rejects.toThrow('Sync cancelled');
     expect(win.destroy).toHaveBeenCalledTimes(1);
   });
+
+  describe('kindle-library mode', () => {
+    it('polls until book count stabilizes without scrolling when fewer than 50 books are present', async () => {
+      const promise = loadRemoteDom('https://read.amazon.co.jp/notebook', 1000, {
+        mode: 'kindle-library',
+        pollIntervalMs: 5,
+        scrollIntervalMs: 5,
+      });
+      const win = createdWindows[0];
+
+      let pollCount = 0;
+      win.webContents.executeJavaScript.mockImplementation((script: string) => {
+        if (script.includes('scrollIntoView')) {
+          throw new Error('Should not scroll when count < 50');
+        }
+        if (script.includes('querySelectorAll')) {
+          pollCount++;
+          return Promise.resolve({
+            count: pollCount === 1 ? 5 : 12,
+            hasNextToken: false,
+          });
+        }
+        return Promise.resolve('<div>Library</div>');
+      });
+
+      win.webContents.emit('did-finish-load');
+      const result = await promise;
+
+      expect(result.dom('div').text()).toBe('Library');
+      expect(pollCount).toBe(4);
+      expect(win.destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('scrolls to load more books when 50+ books are present and stops once count stabilizes', async () => {
+      const promise = loadRemoteDom('https://read.amazon.co.jp/notebook', 1000, {
+        mode: 'kindle-library',
+        pollIntervalMs: 5,
+        scrollIntervalMs: 5,
+      });
+      const win = createdWindows[0];
+
+      let scrollCalls = 0;
+      win.webContents.executeJavaScript.mockImplementation((script: string) => {
+        if (script.includes('scrollIntoView')) {
+          scrollCalls++;
+          return Promise.resolve({ count: scrollCalls === 1 ? 54 : 80, hasNextToken: false });
+        }
+        if (script.includes('querySelectorAll')) {
+          return Promise.resolve({
+            count: scrollCalls === 0 ? 54 : 80,
+            hasNextToken: false,
+          });
+        }
+        return Promise.resolve('<div>80 books</div>');
+      });
+
+      win.webContents.emit('did-finish-load');
+      const result = await promise;
+
+      expect(result.dom('div').text()).toBe('80 books');
+      expect(scrollCalls).toBe(3);
+      expect(win.destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('destroys window and rejects cleanly when cancelled during kindle-library polling', async () => {
+      const promise = loadRemoteDom('https://read.amazon.co.jp/notebook', 5000, {
+        mode: 'kindle-library',
+        pollIntervalMs: 50,
+        scrollIntervalMs: 50,
+      });
+      const win = createdWindows[0];
+
+      win.webContents.executeJavaScript.mockImplementation((script: string) => {
+        if (script.includes('querySelectorAll')) {
+          return Promise.resolve({ count: 0, hasNextToken: false });
+        }
+        return Promise.resolve('');
+      });
+
+      win.webContents.emit('did-finish-load');
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      ee.emit('syncCancelRequested');
+
+      await expect(promise).rejects.toThrow('Sync cancelled');
+      expect(win.destroy).toHaveBeenCalledTimes(1);
+    });
+  });
 });

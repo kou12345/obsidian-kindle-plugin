@@ -1,8 +1,28 @@
-import { parseAuthor, parseToDateString } from './scrapeBooks';
+import cheerio from 'cheerio';
+
+import { parseAuthor, parseBooks, parseToDateString } from './scrapeBooks';
 
 jest.mock('electron', () => ({
   BrowserWindow: {},
   remote: {},
+}));
+
+jest.mock('~/amazonRegion', () => ({
+  currentAmazonRegion: jest.fn(() => ({
+    name: 'Japan',
+    hostname: 'amazon.co.jp',
+    kindleReaderUrl: 'https://read.amazon.co.jp',
+    notebookUrl: 'https://read.amazon.co.jp/notebook',
+  })),
+}));
+
+jest.mock('~/store', () => ({
+  settingsStore: {
+    subscribe: jest.fn((run: (value: { amazonRegion: string }) => void) => {
+      run({ amazonRegion: 'japan' });
+      return () => undefined;
+    }),
+  },
 }));
 
 describe('parseToDateString', () => {
@@ -36,5 +56,28 @@ describe('parseAuthor', () => {
   it('Parses scraped author without a prefix (theoretical only)', () => {
     const scrapedAuthor = parseAuthor('John Doe');
     expect(scrapedAuthor).toEqual('John Doe');
+  });
+});
+
+describe('parseBooks', () => {
+  it('deduplicates book entries with the same ASIN id', () => {
+    const html = `
+      <div id="B08XYZ1234" class="kp-notebook-library-each-book">
+        <h2 class="kp-notebook-searchable">Test Book</h2>
+        <p class="kp-notebook-searchable">著者: テスト著者</p>
+        <input id="kp-notebook-annotated-date-B08XYZ1234" value="2026年11月28日 土曜日" />
+        <img class="kp-notebook-cover-image" src="https://example.com/cover._SY160_.jpg" />
+      </div>
+      <div id="B08XYZ1234" class="kp-notebook-library-each-book">
+        <h2 class="kp-notebook-searchable">Test Book</h2>
+        <p class="kp-notebook-searchable">著者: テスト著者</p>
+        <input id="kp-notebook-annotated-date-B08XYZ1234" value="2026年11月28日 土曜日" />
+        <img class="kp-notebook-cover-image" src="https://example.com/cover._SY160_.jpg" />
+      </div>
+    `;
+    const books = parseBooks(cheerio.load(html));
+    expect(books).toHaveLength(1);
+    expect(books[0].asin).toBe('B08XYZ1234');
+    expect(books[0].url).toBe('https://amazon.co.jp/dp/B08XYZ1234');
   });
 });

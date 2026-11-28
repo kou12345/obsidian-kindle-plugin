@@ -7,14 +7,69 @@ import { formatUrlForLog, isAllowedAmazonNavigationUrl } from '~/utils/amazonUrl
 
 const { BrowserWindow: RemoteBrowserWindow } = remote;
 
+const READ_LIBRARY_STATE_SCRIPT = `(() => {
+  const books = document.querySelectorAll('.kp-notebook-library-each-book');
+  const nextInput = document.querySelector('.kp-notebook-library-next-page-start, #kp-notebook-library-next-page-start');
+  const nextToken = nextInput && 'value' in nextInput ? String(nextInput.value || '') : '';
+  return { count: books.length, hasNextToken: nextToken.length > 0 };
+})()`;
+
+const SCROLL_LIBRARY_SCRIPT = `(() => {
+  const books = document.querySelectorAll('.kp-notebook-library-each-book');
+  if (books.length > 0) {
+    const lastBook = books[books.length - 1];
+    if (typeof lastBook.scrollIntoView === 'function') {
+      lastBook.scrollIntoView({ block: 'end' });
+    }
+  }
+  const library = document.querySelector('#kp-notebook-library');
+  const targets = [
+    library,
+    library && library.parentElement,
+    document.scrollingElement,
+    document.documentElement,
+    document.body,
+  ];
+  for (const el of targets) {
+    if (el && el.scrollHeight > el.clientHeight) {
+      el.scrollTop = el.scrollHeight;
+      el.dispatchEvent(new Event('scroll', { bubbles: true }));
+    }
+  }
+  window.scrollTo(0, document.body ? document.body.scrollHeight : 0);
+  window.dispatchEvent(new Event('scroll'));
+  const nextInput = document.querySelector('.kp-notebook-library-next-page-start, #kp-notebook-library-next-page-start');
+  const nextToken = nextInput && 'value' in nextInput ? String(nextInput.value || '') : '';
+  return { count: books.length, hasNextToken: nextToken.length > 0 };
+})()`;
+
 type DomResult = {
   dom: Root;
   didNavigateUrl: string;
 };
 
+type LibraryState = {
+  count: number;
+  hasNextToken: boolean;
+};
+
+const parseLibraryState = (raw: unknown): LibraryState => {
+  if (raw && typeof raw === 'object') {
+    const candidate = raw as { count?: unknown; hasNextToken?: unknown };
+    return {
+      count: typeof candidate.count === 'number' ? candidate.count : 0,
+      hasNextToken: Boolean(candidate.hasNextToken),
+    };
+  }
+  return { count: 0, hasNextToken: false };
+};
+
 type LoadRemoteDomOptions = {
   log?: boolean;
   label?: string;
+  mode?: 'default' | 'kindle-library';
+  pollIntervalMs?: number;
+  scrollIntervalMs?: number;
 };
 
 export const loadRemoteDom = async (
@@ -66,11 +121,14 @@ export const loadRemoteDom = async (
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   }
 
+  const mode = options.mode ?? 'default';
+
   return new Promise<DomResult>((resolveWrapper, rejectWrapper) => {
     let didNavigateUrl: string = null;
     let settled = false;
     let loadTimeoutId: ReturnType<typeof setTimeout> | undefined;
     let renderTimeoutId: ReturnType<typeof setTimeout> | undefined;
+    let resolveRenderDelay: (() => void) | undefined;
 
     const handleCancel = () => {
       fail(new Error('Sync cancelled'));
@@ -85,9 +143,112 @@ export const loadRemoteDom = async (
         clearTimeout(renderTimeoutId);
         renderTimeoutId = undefined;
       }
+      if (resolveRenderDelay) {
+        const resolve = resolveRenderDelay;
+        resolveRenderDelay = undefined;
+        resolve();
+      }
       ee.off('syncCancelRequested', handleCancel);
       if (!window.isDestroyed()) {
         window.destroy();
+      }
+    };
+
+    const delay = (ms: number): Promise<void> =>
+      new Promise<void>((resolve) => {
+        if (settled || window.isDestroyed()) {
+          resolve();
+          return;
+        }
+        resolveRenderDelay = resolve;
+        renderTimeoutId = setTimeout(() => {
+          renderTimeoutId = undefined;
+          resolveRenderDelay = undefined;
+          resolve();
+        }, ms);
+      });
+
+    const waitForKindleLibrary = async (): Promise<void> => {
+      const pollIntervalMs = options.pollIntervalMs ?? 400;
+      const scrollIntervalMs = options.scrollIntervalMs ?? 800;
+      const maxInitialWaitMs = timeout > 0 ? timeout : 30000;
+      const emptyGraceMs = Math.min(maxInitialWaitMs, 10000);
+      const startTime = Date.now();
+
+      let lastCount = 0;
+      let stablePolls = 0;
+      let lastState: LibraryState = { count: 0, hasNextToken: false };
+
+      if (shouldLog) {
+        ee.emit('syncLog', `${labelPrefix}Waiting for book list to load…`);
+      }
+
+      while (!settled && !window.isDestroyed() && Date.now() - startTime < maxInitialWaitMs) {
+        const state = parseLibraryState(
+          await window.webContents.executeJavaScript(READ_LIBRARY_STATE_SCRIPT)
+        );
+        lastState = state;
+
+        if (state.count > 0) {
+          if (state.count === lastCount) {
+            stablePolls++;
+          } else {
+            lastCount = state.count;
+            stablePolls = 1;
+          }
+
+          if (stablePolls >= 3) {
+            break;
+          }
+        } else if (Date.now() - startTime >= emptyGraceMs) {
+          break;
+        }
+
+        await delay(pollIntervalMs);
+      }
+
+      if (settled || window.isDestroyed()) {
+        return;
+      }
+
+      if (lastState.count >= 50 || lastState.hasNextToken) {
+        if (shouldLog) {
+          ee.emit('syncLog', `${labelPrefix}Loaded ${lastState.count} books, checking for more…`);
+        }
+
+        const MAX_SCROLL_ROUNDS = 40;
+        let previousCount = lastState.count;
+        let stagnantRounds = 0;
+
+        try {
+          for (let round = 0; round < MAX_SCROLL_ROUNDS && !settled && !window.isDestroyed(); round++) {
+            await window.webContents.executeJavaScript(SCROLL_LIBRARY_SCRIPT);
+            await delay(scrollIntervalMs);
+
+            if (settled || window.isDestroyed()) {
+              break;
+            }
+
+            const nextState = parseLibraryState(
+              await window.webContents.executeJavaScript(READ_LIBRARY_STATE_SCRIPT)
+            );
+
+            if (nextState.count > previousCount) {
+              previousCount = nextState.count;
+              stagnantRounds = 0;
+              if (shouldLog) {
+                ee.emit('syncLog', `${labelPrefix}Loaded ${nextState.count} books…`);
+              }
+            } else {
+              stagnantRounds++;
+              if ((!nextState.hasNextToken && stagnantRounds >= 2) || stagnantRounds >= 3) {
+                break;
+              }
+            }
+          }
+        } catch (scrollError) {
+          console.warn('Kindle: Book list scroll pagination stopped early', scrollError);
+        }
       }
     };
 
@@ -109,7 +270,8 @@ export const loadRemoteDom = async (
       resolveWrapper(result);
     };
 
-    const maxLoadTimeoutMs = Math.max(60000, timeout + 60000);
+    const maxLoadTimeoutMs =
+      mode === 'kindle-library' ? Math.max(120000, timeout + 90000) : Math.max(60000, timeout + 60000);
     loadTimeoutId = setTimeout(() => {
       fail(new Error('Timed out loading Amazon page'));
     }, maxLoadTimeoutMs);
@@ -145,7 +307,12 @@ export const loadRemoteDom = async (
       }
 
       Promise.resolve()
-        .then(() => {
+        .then(async () => {
+          if (mode === 'kindle-library') {
+            await waitForKindleLibrary();
+            return;
+          }
+
           if (timeout > 0) {
             if (shouldLog) {
               ee.emit(
@@ -153,12 +320,7 @@ export const loadRemoteDom = async (
                 `${labelPrefix}Waiting ${Math.round(timeout / 1000)}s for content to render…`
               );
             }
-            return new Promise<void>((resolve) => {
-              renderTimeoutId = setTimeout(() => {
-                renderTimeoutId = undefined;
-                resolve();
-              }, timeout);
-            });
+            await delay(timeout);
           }
         })
         .then(() => {
