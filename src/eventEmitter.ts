@@ -23,6 +23,7 @@ interface MessageEvents {
   resyncFailure: (file: KindleFile, message: string) => void;
   syncCancelRequested: () => void;
   syncCancelled: (summary: { syncedCount: number; totalCount: number }) => void;
+  syncAlreadyInProgress: () => void;
   syncLog: (message: string) => void;
 }
 

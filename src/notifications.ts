@@ -39,6 +39,10 @@ export const registerNotifications = (): void => {
     }
   });
 
+  ee.on('syncAlreadyInProgress', () => {
+    new Notice('Kindle: Sync is already in progress. Open the Kindle modal to view or cancel.');
+  });
+
   ee.on('resyncFailure', (_file: KindleFile, message: string) => {
     new Notice(message);
   });

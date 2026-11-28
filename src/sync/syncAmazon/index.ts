@@ -11,25 +11,26 @@ export default class SyncAmazon {
   public async startSync(): Promise<void> {
     if (syncCancellation.isActive) {
       console.warn('Kindle: Sync already in progress, ignoring request');
+      ee.emit('syncAlreadyInProgress');
       return;
     }
 
     syncCancellation.start('amazon');
     ee.emit('syncSessionStart', 'amazon');
 
-    const success = await this.login();
-
-    if (syncCancellation.isCancelled) {
-      syncCancellation.complete();
-      return;
-    }
-
-    if (!success) {
-      syncCancellation.reset();
-      return;
-    }
-
     try {
+      const success = await this.login();
+
+      if (syncCancellation.isCancelled) {
+        syncCancellation.complete();
+        return;
+      }
+
+      if (!success) {
+        syncCancellation.reset();
+        return;
+      }
+
       ee.emit('fetchingBooks');
 
       const remoteBooks = await scrapeBooks();
@@ -58,24 +59,29 @@ export default class SyncAmazon {
       syncCancellation.reset();
       console.error('Error while trying fetch books and to sync', error);
       ee.emit('syncSessionFailure', String(error));
+    } finally {
+      if (syncCancellation.isActive) {
+        syncCancellation.reset();
+      }
     }
   }
 
   public async resync(file: KindleFile): Promise<void> {
     if (syncCancellation.isActive) {
       console.warn('Kindle: Sync already in progress, ignoring resync request');
+      ee.emit('syncAlreadyInProgress');
       return;
     }
 
     ee.emit('resyncBook', file);
 
-    const success = await this.login();
-
-    if (!success) {
-      return;
-    }
-
     try {
+      const success = await this.login();
+
+      if (!success) {
+        return;
+      }
+
       const remoteBooks = await scrapeBooks();
       const remoteBook = remoteBooks.find((r) => r.id === file.book.id);
 

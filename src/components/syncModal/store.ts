@@ -120,6 +120,16 @@ const createSyncModalStore = () => {
 
   ee.on('loginComplete', (success: boolean) => {
     addRootLog(success ? 'Login successful' : 'Login cancelled');
+    if (!success) {
+      store.update((state) =>
+        state.status === 'sync:login'
+          ? {
+              ...state,
+              status: 'idle',
+            }
+          : state
+      );
+    }
   });
 
   ee.on('fetchingBooks', () => {

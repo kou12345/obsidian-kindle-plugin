@@ -210,6 +210,7 @@ export default class KindlePlugin extends Plugin {
 
   public onunload(): void {
     this.storeUnsubscribe?.();
+    ee.emit('syncCancelRequested');
     syncCancellation.reset();
     this.ribbonIconEl.removeClass('kindle-ribbon-syncing');
     this.statusBarEl.setText('');
