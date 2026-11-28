@@ -16,29 +16,44 @@ export const bookFilePath = (book: Book, metadata: BookMetadata): string => {
 };
 
 export const bookToFrontMatter = (book: Book, highlightsCount: number): KindleFrontmatter => {
+  const lastAnnotatedMoment = book.lastAnnotatedDate ? moment(book.lastAnnotatedDate) : null;
+
   return {
     bookId: book.id,
     title: book.title,
     author: book.author,
     asin: book.asin,
-    lastAnnotatedDate: book.lastAnnotatedDate
-      ? moment(book.lastAnnotatedDate).format('YYYY-MM-DD')
+    lastAnnotatedDate: lastAnnotatedMoment?.isValid()
+      ? lastAnnotatedMoment.format('YYYY-MM-DD')
       : null,
     bookImageUrl: book.imageUrl,
     highlightsCount,
   };
 };
 
+const parseFrontmatterDate = (raw: string | undefined): Date | null => {
+  const trimmed = raw?.trim();
+  if (!trimmed || trimmed.toLowerCase() === 'invalid date') {
+    return null;
+  }
+
+  const formats = ['YYYY-MM-DD', 'MMM DD, YYYY'];
+  const strictParsed = moment(trimmed, formats, true);
+  if (strictParsed.isValid()) {
+    return strictParsed.toDate();
+  }
+
+  const looseParsed = moment(trimmed, formats);
+  return looseParsed.isValid() ? looseParsed.toDate() : null;
+};
+
 export const frontMatterToBook = (frontmatter: KindleFrontmatter): Book => {
-  const formats = ['MMM DD, YYYY', 'YYYY-MM-DD'];
   return {
     id: frontmatter.bookId,
     title: frontmatter.title,
     author: frontmatter.author,
     asin: frontmatter.asin,
-    lastAnnotatedDate: frontmatter.lastAnnotatedDate
-      ? moment(frontmatter.lastAnnotatedDate, formats).toDate()
-      : null,
+    lastAnnotatedDate: parseFrontmatterDate(frontmatter.lastAnnotatedDate),
     imageUrl: frontmatter.bookImageUrl,
   };
 };

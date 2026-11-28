@@ -7,12 +7,20 @@ const isEqual = (book1: Book, book2: Book): boolean => {
   return book1.id === book2.id;
 };
 
+const toValidTime = (date: Date | null | undefined): number | undefined => {
+  if (!date) {
+    return undefined;
+  }
+  const time = date.getTime();
+  return Number.isNaN(time) ? undefined : time;
+};
+
 const isSameDate = (date1: Date | undefined, date2: Date | undefined): boolean => {
-  return date1?.getTime() === date2?.getTime();
+  return toValidTime(date1) === toValidTime(date2);
 };
 
 const updatedSince = (book: Book, lastSyncDate: Date): boolean => {
-  if (book.lastAnnotatedDate != null) {
+  if (toValidTime(book.lastAnnotatedDate) !== undefined) {
     return moment(lastSyncDate)
       .startOf('day')
       .subtract(1, 'd')

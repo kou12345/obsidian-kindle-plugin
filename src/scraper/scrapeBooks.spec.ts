@@ -36,6 +36,18 @@ describe('parseToDateString', () => {
     expect(lastAnnotatedDate).toEqual(new Date(2021, 10, 15));
   });
 
+  it('Parses Japanese date variants without spaces or with English fallback', () => {
+    expect(parseToDateString('2026年11月28日土曜日', 'japan')).toEqual(new Date(2026, 10, 28));
+    expect(parseToDateString('2026年11月28日', 'japan')).toEqual(new Date(2026, 10, 28));
+    expect(parseToDateString('2026年11月28日　土曜日', 'japan')).toEqual(new Date(2026, 10, 28));
+    expect(parseToDateString('土曜日 2026年11月28日', 'japan')).toEqual(new Date(2026, 10, 28));
+    expect(parseToDateString('Saturday November 28, 2026', 'japan')).toEqual(
+      new Date(2026, 10, 28)
+    );
+    expect(parseToDateString('', 'japan')).toBeNull();
+    expect(parseToDateString('invalid', 'japan')).toBeNull();
+  });
+
   it('Parses French last annotated date', () => {
     const lastAnnotatedDate = parseToDateString('mardi août 30, 2022', 'france');
     expect(lastAnnotatedDate).toEqual(new Date(2022, 7, 30));

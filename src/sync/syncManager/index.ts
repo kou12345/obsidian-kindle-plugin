@@ -63,6 +63,25 @@ export default class SyncManager {
 
     if (diffs.length > 0) {
       await diffManager.applyDiffs(remoteBook, remoteHighlights, diffs);
+    } else if (remoteBook) {
+      const remoteTime =
+        remoteBook.lastAnnotatedDate && !Number.isNaN(remoteBook.lastAnnotatedDate.getTime())
+          ? remoteBook.lastAnnotatedDate.getTime()
+          : undefined;
+      const vaultTime =
+        file.book.lastAnnotatedDate && !Number.isNaN(file.book.lastAnnotatedDate.getTime())
+          ? file.book.lastAnnotatedDate.getTime()
+          : undefined;
+
+      if (remoteTime !== undefined && remoteTime !== vaultTime) {
+        const existingContent = await this.fileManager.readFile(file);
+        await this.fileManager.updateFile(
+          file,
+          remoteBook,
+          existingContent,
+          remoteHighlights.length
+        );
+      }
     }
 
     return diffs;

@@ -45,11 +45,8 @@ export default class FileManager {
       let kindleFrontmatter: KindleFrontmatter | undefined;
       
       if (fileCache?.frontmatter) {
-        // Try nested format first (legacy support)
-        kindleFrontmatter = fileCache.frontmatter[SyncingStateKey] as KindleFrontmatter | undefined;
-        
-        // If not found, try flat format (new Obsidian properties format)
-        if (!kindleFrontmatter && fileCache.frontmatter[`${PropertyPrefix}bookId`]) {
+        // Prefer flat format (new Obsidian properties format) over legacy nested format
+        if (fileCache.frontmatter[`${PropertyPrefix}bookId`]) {
           kindleFrontmatter = {
             bookId: fileCache.frontmatter[`${PropertyPrefix}bookId`] as string,
             title: fileCache.frontmatter[`${PropertyPrefix}title`] as string,
@@ -59,6 +56,9 @@ export default class FileManager {
             bookImageUrl: fileCache.frontmatter[`${PropertyPrefix}bookImageUrl`] as string | undefined,
             highlightsCount: fileCache.frontmatter[`${PropertyPrefix}highlightsCount`] as number | undefined,
           };
+        } else {
+          // Fall back to nested format (legacy support)
+          kindleFrontmatter = fileCache.frontmatter[SyncingStateKey] as KindleFrontmatter | undefined;
         }
       }
 

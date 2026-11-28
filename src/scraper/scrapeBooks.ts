@@ -14,18 +14,46 @@ import { loadRemoteDom } from './loadRemoteDom';
  * Amazon dates in the Kindle notebook looks like "Sunday October 24, 2021"
  * This method will parse this string and return a valid Date object
  */
-export const parseToDateString = (kindleDate: string, region: AmazonAccountRegion): Date => {
+export const parseToDateString = (kindleDate: string, region: AmazonAccountRegion): Date | null => {
+  const trimmed = kindleDate?.trim();
+  if (!trimmed) {
+    return null;
+  }
+
   switch (region) {
     case 'japan': {
-      const amazonDateString = kindleDate.substring(0, kindleDate.indexOf(' '));
-      return moment(amazonDateString, 'YYYY MM DD', 'ja').toDate();
+      const jpMatch = /(\d{4})\s*[年/\-.]\s*(\d{1,2})\s*[月/\-.]\s*(\d{1,2})/.exec(trimmed);
+      if (jpMatch) {
+        const parsed = new Date(
+          Number(jpMatch[1]),
+          Number(jpMatch[2]) - 1,
+          Number(jpMatch[3])
+        );
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+      }
+
+      const spaceIndex = trimmed.indexOf(' ');
+      const candidates = spaceIndex >= 0 ? [trimmed.substring(spaceIndex + 1), trimmed] : [trimmed];
+      for (const candidate of candidates) {
+        const parsed = moment(
+          candidate,
+          ['MMMM D, YYYY', 'MMM DD, YYYY', 'YYYY-MM-DD'],
+          'en'
+        );
+        if (parsed.isValid()) {
+          return parsed.toDate();
+        }
+      }
+      return null;
     }
     case 'france': {
-      return moment(kindleDate, 'MMMM D, YYYY', 'fr').toDate();
+      const parsed = moment(trimmed, 'MMMM D, YYYY', 'fr');
+      return parsed.isValid() ? parsed.toDate() : null;
     }
     default: {
-      const amazonDateString = kindleDate.substr(kindleDate.indexOf(' ') + 1);
-      return moment(amazonDateString, 'MMM DD, YYYY').toDate();
+      const amazonDateString = trimmed.substr(trimmed.indexOf(' ') + 1);
+      const parsed = moment(amazonDateString, 'MMM DD, YYYY');
+      return parsed.isValid() ? parsed.toDate() : null;
     }
   }
 };

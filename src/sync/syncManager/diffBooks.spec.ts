@@ -64,4 +64,20 @@ describe('diffBooks', () => {
     const actualBooks = diffBooks(remoteBooks, vaultBooks, new Date());
     expect(actualBooks.map((a) => a.id)).toEqual(['1']);
   });
+
+  it('Does not trigger resync when both remote and vault have Invalid Date or null', () => {
+    const remoteBooks = [book('1', new Date('invalid')), book('2', null)];
+    const vaultBooks = [book('1', new Date('invalid')), book('2', undefined)];
+
+    const actualBooks = diffBooks(remoteBooks, vaultBooks, new Date());
+    expect(actualBooks).toHaveLength(0);
+  });
+
+  it('Triggers resync when remote has valid date and vault has Invalid Date so stale notes heal', () => {
+    const remoteBooks = [book('1', new Date(2026, 10, 28))];
+    const vaultBooks = [book('1', new Date('invalid'))];
+
+    const actualBooks = diffBooks(remoteBooks, vaultBooks, new Date(2026, 10, 28));
+    expect(actualBooks.map((a) => a.id)).toEqual(['1']);
+  });
 });
