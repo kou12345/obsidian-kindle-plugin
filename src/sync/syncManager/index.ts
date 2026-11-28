@@ -1,6 +1,7 @@
 import { get } from 'svelte/store';
 
 import type FileManager from '~/fileManager';
+import { frontMatterToBook } from '~/fileManager/mappers';
 import type { Book, BookMetadata, Highlight, KindleFile } from '~/models';
 import { getRenderers } from '~/rendering';
 import { scrapeBookMetadata } from '~/scraper';
@@ -68,9 +69,10 @@ export default class SyncManager {
         remoteBook.lastAnnotatedDate && !Number.isNaN(remoteBook.lastAnnotatedDate.getTime())
           ? remoteBook.lastAnnotatedDate.getTime()
           : undefined;
+      const vaultLastAnnotatedDate = frontMatterToBook(file.frontmatter).lastAnnotatedDate;
       const vaultTime =
-        file.book.lastAnnotatedDate && !Number.isNaN(file.book.lastAnnotatedDate.getTime())
-          ? file.book.lastAnnotatedDate.getTime()
+        vaultLastAnnotatedDate && !Number.isNaN(vaultLastAnnotatedDate.getTime())
+          ? vaultLastAnnotatedDate.getTime()
           : undefined;
 
       if (remoteTime !== undefined && remoteTime !== vaultTime) {
