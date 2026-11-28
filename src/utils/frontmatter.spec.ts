@@ -1,4 +1,4 @@
-import { mergeFrontmatter } from '~/utils';
+import { mergeFrontmatter, parseFrontmatter } from '~/utils';
 
 describe('Setting frontmatter', () => {
   it('Merge a single, existing frontmatter value', () => {
@@ -103,5 +103,27 @@ bookName: New Book
         },
       });
     }).not.toThrow();
+  });
+
+  it('rejects JavaScript frontmatter engines without executing code', () => {
+    const marker = jest.fn();
+    (global as unknown as { __kindleTestMarker?: () => void }).__kindleTestMarker = marker;
+
+    try {
+      for (const lang of ['js', 'JS', 'javascript']) {
+        const malicious = `---${lang}\n(() => { global.__kindleTestMarker(); return { pwned: true }; })()\n---\nbody`;
+
+        expect(() => parseFrontmatter(malicious)).toThrow(
+          'JavaScript frontmatter engine is disabled'
+        );
+        expect(() => mergeFrontmatter(malicious, { bookId: 'ABC123' })).toThrow(
+          'JavaScript frontmatter engine is disabled'
+        );
+      }
+
+      expect(marker).not.toHaveBeenCalled();
+    } finally {
+      delete (global as unknown as { __kindleTestMarker?: () => void }).__kindleTestMarker;
+    }
   });
 });

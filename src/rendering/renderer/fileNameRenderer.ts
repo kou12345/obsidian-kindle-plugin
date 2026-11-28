@@ -52,7 +52,7 @@ export default class FileNameRenderer {
 
     const rendered = this.nunjucks.renderString(this.template, templateVariables);
 
-    const fileName = sanitizeForObsidian(rendered);
+    const fileName = sanitizeForObsidian(rendered) || 'untitled';
 
     return `${fileName}.md`;
   }

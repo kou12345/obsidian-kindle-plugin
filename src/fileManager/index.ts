@@ -1,10 +1,9 @@
-import matter from 'gray-matter';
 import { MetadataCache, normalizePath, TAbstractFile, TFile, TFolder, Vault } from 'obsidian';
 import { get } from 'svelte/store';
 
 import type { Book, BookMetadata, KindleFile, KindleFrontmatter } from '~/models';
 import { settingsStore } from '~/store';
-import { mergeFrontmatter } from '~/utils';
+import { mergeFrontmatter, parseFrontmatter, stringifyFrontmatter } from '~/utils';
 
 import { bookFilePath, bookToFrontMatter, frontMatterToBook } from './mappers';
 
@@ -254,7 +253,7 @@ export default class FileManager {
 
     if (isDuplicate) {
       const currentTime = new Date().getTime().toString();
-      return filePath.replace('.md', `-${currentTime}.md`);
+      return filePath.replace(/\.md$/, `-${currentTime}.md`);
     }
 
     return filePath;
@@ -283,12 +282,12 @@ export default class FileManager {
           const fileContent = await this.vault.read(kindleFile.file);
           
           // Parse frontmatter
-          const { data, content } = matter(fileContent);
-          
+          const { data, content } = parseFrontmatter(fileContent);
+
           // Remove the old nested property
           const newData = { ...data };
           delete newData[SyncingStateKey];
-          
+
           // Add flat properties
           const flatProperties: Record<string, any> = {
             [`${PropertyPrefix}bookId`]: oldFrontmatter.bookId,
@@ -296,7 +295,7 @@ export default class FileManager {
             [`${PropertyPrefix}author`]: oldFrontmatter.author,
             [`${PropertyPrefix}highlightsCount`]: oldFrontmatter.highlightsCount,
           };
-          
+
           // Add optional fields
           if (oldFrontmatter.asin) {
             flatProperties[`${PropertyPrefix}asin`] = oldFrontmatter.asin;
@@ -307,12 +306,12 @@ export default class FileManager {
           if (oldFrontmatter.bookImageUrl) {
             flatProperties[`${PropertyPrefix}bookImageUrl`] = oldFrontmatter.bookImageUrl;
           }
-          
+
           // Merge with existing properties (preserving other properties)
           const mergedData = { ...newData, ...flatProperties };
-          
+
           // Reconstruct file with new frontmatter
-          const updatedContent = matter.stringify(content, mergedData);
+          const updatedContent = stringifyFrontmatter(content, mergedData);
           
           // Write back to file
           await this.vault.modify(kindleFile.file, updatedContent);

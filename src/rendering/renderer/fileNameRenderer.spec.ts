@@ -205,5 +205,12 @@ describe('FileNameRenderer', () => {
       const result = renderer.render(book, metadata);
       expect(result).not.toContain('?');
     });
+
+    it('falls back to untitled.md when sanitized filename is empty', () => {
+      const renderer = new FileNameRenderer('{{longTitle}}');
+
+      expect(renderer.render({ title: '#[]^?', author: 'Test' }, {})).toBe('untitled.md');
+      expect(renderer.render({ title: '..', author: 'Test' }, {})).toBe('untitled.md');
+    });
   });
 });
